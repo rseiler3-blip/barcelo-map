@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c1014">
+  <title>DR Drone Zones</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    :root {
+      --bg: #0c1014;
+      --panel: rgba(14, 18, 23, .94);
+      --line: rgba(255,255,255,.12);
+      --text: #eef2f4;
+      --muted: #9aa6b2;
+      --red: #ef4444;
+      --orange: #f59e0b;
+      --green: #34d399;
+      --purp: #c084fc;
+      --warn: #eab308;
+      --accent: #7dd3fc;
+      --safe: env(safe-area-inset-top, 0px);
+      --safeb: env(safe-area-inset-bottom, 0px);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; height: 100%; height: 100dvh;
+      background: var(--bg); color: var(--text);
+      font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    #drz-app { position: relative; width: 100%; height: 100%; height: 100dvh; overflow: hidden; }
+    #drz-map { position: absolute; inset: 0; background: #111; z-index: 0; }
+    .drz-top {
+      position: absolute; top: calc(10px + var(--safe)); left: 10px; right: 10px;
+      z-index: 500; display: flex; align-items: center; gap: 8px; pointer-events: none;
+    }
+    .drz-title {
+      pointer-events: auto; display: flex; align-items: center; gap: 8px;
+      background: var(--panel); backdrop-filter: blur(10px);
+      border: 1px solid var(--line); border-radius: 12px;
+      padding: 8px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.35);
+    }
+    .drz-title h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: .02em; }
+    .drz-title span { display: block; font-size: 10px; color: var(--muted); font-weight: 500; letter-spacing: .04em; text-transform: uppercase; }
+    .drz-tools { margin-left: auto; pointer-events: auto; display: flex; gap: 6px; }
+    .drz-btn {
+      appearance: none; border: 1px solid var(--line); background: var(--panel);
+      color: var(--text); border-radius: 12px; min-width: 42px; height: 42px;
+      padding: 0 10px; font: inherit; font-size: 13px; font-weight: 600;
+      backdrop-filter: blur(10px); box-shadow: 0 8px 24px rgba(0,0,0,.35);
+      cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .drz-btn:active { transform: scale(.97); }
+    .drz-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .drz-sheet {
+      position: absolute; left: 0; right: 0; bottom: 0; z-index: 500;
+      background: var(--panel); backdrop-filter: blur(12px);
+      border-top: 1px solid var(--line);
+      border-radius: 16px 16px 0 0;
+      box-shadow: 0 -8px 32px rgba(0,0,0,.4);
+      max-height: 42%; padding: 0 16px calc(12px + var(--safeb));
+      overflow: auto; -webkit-overflow-scrolling: touch;
+      transform: translateY(calc(100% - 54px)); transition: transform .25s ease, max-height .25s ease;
+    }
+    .drz-sheet.open { transform: translateY(0); max-height: 72%; }
+    .drz-handle {
+      position: sticky; top: 0; background: var(--panel); z-index: 1;
+      padding: 10px 0 8px; cursor: pointer; text-align: center;
+    }
+    .drz-handle i { display: block; width: 36px; height: 4px; border-radius: 4px; background: rgba(255,255,255,.28); margin: 0 auto 8px; }
+    .drz-handle b { font-size: 13px; }
+    .drz-handle small { color: var(--muted); font-weight: 500; margin-left: 6px; }
+    details { border-top: 1px solid var(--line); padding: 8px 0; }
+    details > summary { cursor: pointer; font-weight: 700; font-size: 13px; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+    details > summary::-webkit-details-marker { display: none; }
+    details > summary::after { content: "+"; color: var(--muted); font-weight: 500; }
+    details[open] > summary::after { content: "–"; }
+    .drz-sheet p, .drz-sheet li { color: #d5dce3; font-size: 13px; margin: .4em 0; }
+    .drz-sheet ul { margin: .3em 0 .6em; padding-left: 1.15em; }
+    .drz-sheet a { color: var(--accent); }
+    .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 99px; margin-right: 6px; vertical-align: -1px; border: 1px solid rgba(255,255,255,.35); }
+    .swatch.red { background: var(--red); }
+    .swatch.orange { background: var(--orange); }
+    .swatch.green { background: var(--green); }
+    .swatch.purp { background: var(--purp); }
+    .swatch.warn { background: var(--warn); }
+    .note { font-size: 12px; color: var(--muted); }
+    .disclaimer {
+      background: rgba(239, 68, 68, .12); border: 1px solid rgba(239, 68, 68, .35);
+      border-radius: 10px; padding: 10px 12px; margin-top: 8px; font-size: 12.5px; color: #fecaca;
+    }
+    .leaflet-bottom { bottom: 58px; }
+    .leaflet-control-attribution { background: rgba(12,16,20,.75) !important; color: #9aa6b2 !important; font-size: 10px !important; }
+    .leaflet-control-attribution a { color: #7dd3fc !important; }
+    .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: #141a21; color: var(--text); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+    .leaflet-popup-content { margin: 10px 12px; font-size: 13px; line-height: 1.4; }
+    .leaflet-popup-content strong { display: block; margin-bottom: 4px; }
+    .st { display: inline-block; font-size: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; padding: 2px 6px; border-radius: 999px; margin-bottom: 6px; }
+    .st-red { background: rgba(239,68,68,.2); color: #fca5a5; }
+    .st-orange { background: rgba(245,158,11,.2); color: #fcd34d; }
+    .st-green { background: rgba(52,211,153,.18); color: #6ee7b7; }
+    .st-purp { background: rgba(192,132,252,.2); color: #e9d5ff; }
+    .st-warn { background: rgba(234,179,8,.2); color: #fde68a; }
+    .pin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 2px rgba(0,0,0,.35); }
+    .pin-resort { background: #22d3ee; }
+    .pin-apt { background: #f59e0b; width: 12px; height: 12px; }
+    .pin-me { background: #3b82f6; box-shadow: 0 0 0 7px rgba(59,130,246,.28), 0 0 0 2px rgba(0,0,0,.35); }
+    .pin-lab { font-size: 11px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px #000, 0 0 6px #000; white-space: nowrap; margin-left: 4px; }
+    .drz-toast {
+      position: absolute; left: 50%; bottom: 70px; transform: translateX(-50%);
+      z-index: 600; background: var(--panel); border: 1px solid var(--line);
+      border-radius: 10px; padding: 8px 12px; font-size: 13px; display: none;
+      max-width: 90%;
+    }
+  </style>
+</head>
+<body>
+  <div id="drz-app">
+    <div id="drz-map"></div>
+    <div class="drz-top">
+      <div class="drz-title">
+        <div>
+          <h1>DR Drone Zones</h1>
+          <span>Dominican Republic · IDAC AIP</span>
+        </div>
+      </div>
+      <div class="drz-tools">
+        <button class="drz-btn" id="drz-locate" type="button" aria-label="Locate me" title="Locate me">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+        </button>
+        <button class="drz-btn" id="drz-basemap" type="button" aria-label="Toggle basemap">Map</button>
+        <button class="drz-btn" id="drz-all" type="button" aria-label="Show all airports" title="Show all airports">All</button>
+      </div>
+    </div>
+    <div id="drz-toast" class="drz-toast" role="status"></div>
+    <section class="drz-sheet" id="drz-sheet">
+      <div class="drz-handle" id="drz-handle"><i></i><b>Legend &amp; rules</b><small>tap to open</small></div>
+      <details open>
+        <summary>Legend</summary>
+        <p><span class="swatch red"></span><strong>Red</strong> — 5 NM ring around an airport. Do not interfere with aerodrome traffic (RAD 107.59(a)).</p>
+        <p><span class="swatch orange"></span><strong>Orange</strong> — published Class D CTR. IDAC Flight Ops authorization + ATC coordination required (RAD 107.57 / 107.59(b)).</p>
+        <p><span class="swatch purp"></span><strong>Prohibited</strong> — ENR 5.1 areas (MDP). IDAC Flight Ops permission required (RAD 107.61).</p>
+        <p><span class="swatch warn"></span><strong>Danger</strong> — ENR 5.1 MDD-13, shown for reference.</p>
+        <p><span class="swatch green"></span><strong>Green</strong> — outside published controlled airspace, likely Class G; general RAD 107 rules still apply.</p>
+        <p class="note">Circles are centred on each airport’s official ARP. El Catey (MDCY) CTR is 15 NM, GND to 6,000 ft AGL; the other CTRs shown are 10 NM, GND to 2,000 ft AGL. Tap the map for status at that point. Cyan marker: Barceló Bávaro Palace. Amber markers: airport ARPs.</p>
+      </details>
+      <details>
+        <summary>Key RAD 107 rules</summary>
+        <ul>
+          <li>Maximum 400 ft (122 m) AGL, unless within 400 ft of a structure and no more than 400 ft above its top.</li>
+          <li>Keep the aircraft in visual line of sight (VLOS).</li>
+          <li>No flight over people unless they are part of the operation, under a covered structure or in a stationary vehicle, or you have IDAC authorization after a risk assessment.</li>
+          <li>No night flying without prior IDAC authorization and ATC coordination.</li>
+          <li>Get permission from the resort or other private-property owner before taking off. Resorts may ban drones even where airspace rules would otherwise allow a flight.</li>
+          <li>Insurance: for 0.25–2.0 kg recreational flights, a sworn declaration of joint liability may be used; a minimum USD 2,000 policy is required above 2.0 kg, or for paid work in that weight band (RAD 107.69).</li>
+          <li>Registration ambiguity: RAD 48 (in force 21 Feb 2025) starts registration at 200 g, but IDAC’s Vuela Seguro site still cites 249 g. Short-term visitors generally are not eligible for RAD 48 registration.</li>
+          <li>Visitor permit: file Form IDAC 1500-9 at least 5 business days before the flight; estimated processing is about 15 business days. Email dtac@idac.gov.do or use the IDAC Portal Ciudadano.</li>
+        </ul>
+      </details>
+      <details>
+        <summary>Sources</summary>
+        <ul>
+          <li><a href="https://aip.sna.gob.do/Datos/1AD/MDPC/mdpc_ad_2-16_2-18.pdf" target="_blank" rel="noopener">MDPC AD 2.17</a> — Punta Cana CTR, 10 NM, effective 13 Jun 2024</li>
+          <li><a href="https://aip.sna.gob.do/Datos/1AD/MDLR/mdlr_ad_2-16_2-18.pdf" target="_blank" rel="noopener">MDLR AD 2.17</a> — La Romana CTR, 10 NM, effective 15 May 2025</li>
+          <li><a href="https://aip.sna.gob.do/Datos/1AD/MDCY/mdcy_ad_2-16_2-18.pdf" target="_blank" rel="noopener">MDCY AD 2.17</a> — El Catey CTR, 15 NM, effective 15 May 2025</li>
+          <li><a href="https://aip.sna.gob.do/Datos/1AD/MDSD/mdsd_ad_2-16_2-18.pdf" target="_blank" rel="noopener">MDSD AD 2.17</a> — Las Américas CTR, 10 NM, effective 15 May 2025</li>
+          <li><a href="https://aip.sna.gob.do/Datos/2ENR/enr_5-1.pdf" target="_blank" rel="noopener">ENR 5.1</a> — prohibited and danger areas, effective 3 Oct 2024</li>
+          <li><a href="https://www.idac.gob.do/drone/descarga/485/" target="_blank" rel="noopener">RAD 107</a> (Enmienda 1, in force 19 Nov 2024)</li>
+          <li><a href="https://www.idac.gob.do/drone/preguntas-frecuentes/" target="_blank" rel="noopener">IDAC Vuela Seguro FAQ</a></li>
+        </ul>
+      </details>
+      <div class="disclaimer">Unofficial reference built from IDAC AIP data as of Dec 2026. Not a flight authorization. Check <a href="https://aip.sna.gob.do/Datos/List_NOTAM_Valid/Lista_NOTAM.pdf" target="_blank" rel="noopener">NOTAMs</a> before flying. DJI GEO zones may differ.</div>
+    </section>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+  (function () {
+    var NM = 1852;
+    var RESORT = { name: "Barceló Bávaro Palace", lat: 18.6636871, lng: -68.3960501 };
+    var AIRPORTS = [
+      { icao: "MDPC", name: "Punta Cana Intl", ctr: "Punta Cana CTR", lat: 18.57083333, lng: -68.36611111, ctrNm: 10, vert: "GND to 2,000 ft AGL", src: "MDPC AD 2.17, effective 13 Jun 2024" },
+      { icao: "MDLR", name: "La Romana Intl", ctr: "La Romana CTR", lat: 18.45248611, lng: -68.91133611, ctrNm: 10, vert: "GND to 2,000 ft AGL", src: "MDLR AD 2.17, effective 15 May 2025" },
+      { icao: "MDCY", name: "Samaná El Catey Intl", ctr: "El Catey CTR", lat: 19.26934167, lng: -69.73740000, ctrNm: 15, vert: "GND to 6,000 ft AGL", src: "MDCY AD 2.17, effective 15 May 2025" },
+      { icao: "MDSD", name: "Las Américas Intl (Santo Domingo)", ctr: "Las Américas CTR", lat: 18.42966389, lng: -69.66892500, ctrNm: 10, vert: "GND to 2,000 ft AGL", src: "MDSD AD 2.17, effective 15 May 2025" }
+    ];
+    var PROHIBITED = [
+      { id: "MDP-1", name: "Palacio Nacional", lat: 18.47388889, lng: -69.89833333, radNm: 0.5, vert: "GND to UNL" },
+      { id: "MDP-2", name: "Casa Presidencial", lat: 18.46125000, lng: -69.92612222, radNm: 0.5, vert: "GND to 5,000 ft MSL" },
+      { id: "MDP-3", name: "Ministerio de Defensa (Fuerzas Armadas)", lat: 18.44722222, lng: -69.97472222, radNm: 0.5, vert: "GND to UNL" },
+      { id: "MDP-4", name: "Base Aérea de San Isidro", lat: 18.50388889, lng: -69.76166667, radNm: 3, vert: "GND to UNL" },
+      { id: "MDP-5", name: "Base Naval 27 de Febrero", lat: 18.48805556, lng: -69.87555556, radNm: 1, vert: "GND to UNL" },
+      { id: "MDP-6", name: "Comando de Apoyo de Combate E.N. Artillería", lat: 18.53138889, lng: -69.91361111, radNm: 2, vert: "GND to UNL" },
+      { id: "MDP-7", name: "Campamento Primera Brigada E.N.", lat: 18.57444444, lng: -70.07861111, radNm: 2, vert: "GND to UNL" },
+      { id: "MDP-9", name: "Loma de Alto Bandera", lat: 18.81972222, lng: -70.61944444, radNm: 3, vert: "GND to UNL" }
+    ];
+    var MDP8 = { id: "MDP-8", name: "Base Naval de Las Calderas y Campo de Tiro Cerro del Burro", south: 18.18333333, north: 18.28333333, west: -70.61666667, east: -70.46666667, vert: "GND to 10,000 ft" };
+    var DANGER = [
+      { id: "MDD-13", name: "Refinería Dominicana de Petróleo", lat: 18.40250000, lng: -70.03194444, radNm: 1, vert: "GND to 3,000 ft" }
+    ];
+
+    var sat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "Tiles © Esri" });
+    var labels = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, pane: "overlayPane", attribution: "Labels © Esri" });
+    var osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" });
+
+    var map = L.map("drz-map", { center: [RESORT.lat, RESORT.lng], zoom: 11, zoomControl: true, attributionControl: true });
+    sat.addTo(map); labels.addTo(map);
+    map.zoomControl.setPosition("bottomright");
+
+    var allBounds = L.latLngBounds([]);
+    var usingSat = true;
+    document.getElementById("drz-basemap").addEventListener("click", function () {
+      if (usingSat) { map.removeLayer(sat); map.removeLayer(labels); osm.addTo(map); this.textContent = "Sat"; }
+      else { map.removeLayer(osm); sat.addTo(map); labels.addTo(map); this.textContent = "Map"; }
+      usingSat = !usingSat;
+    });
+
+    var redStyle = { color: "#ef4444", weight: 2, fillColor: "#ef4444", fillOpacity: 0.16, pane: "overlayPane" };
+    var orangeStyle = { color: "#f59e0b", weight: 2, fillColor: "#f59e0b", fillOpacity: 0.08, dashArray: "6 4" };
+    var purpStyle = { color: "#c084fc", weight: 2, fillColor: "#7c3aed", fillOpacity: 0.28 };
+    var warnStyle = { color: "#eab308", weight: 2, fillColor: "#ca8a04", fillOpacity: 0.18, dashArray: "4 3" };
+
+    function bindInfo(layer, html) {
+      layer.bindPopup(html);
+      layer.on("click", function (e) { L.DomEvent.stopPropagation(e); showStatus(e.latlng); });
+    }
+
+    AIRPORTS.forEach(function (a) {
+      var ctr = L.circle([a.lat, a.lng], Object.assign({ radius: a.ctrNm * NM }, orangeStyle)).addTo(map);
+      bindInfo(ctr, "<strong>" + a.ctr + " · " + a.icao + "</strong>Class D, " + a.vert + ", " + a.ctrNm + " NM<br>IDAC Flight Ops authorization + ATC coordination required (RAD 107.57/107.59(b)).<br><span class='note'>" + a.src + "</span>");
+      var red = L.circle([a.lat, a.lng], Object.assign({ radius: 5 * NM }, redStyle)).addTo(map);
+      bindInfo(red, "<strong>5 NM ring · " + a.icao + "</strong>RAD 107.59(a): no interference with aerodrome traffic within 5 NM.");
+      ctr._drzKind = "ctr"; ctr._drzApt = a;
+      red._drzKind = "red"; red._drzApt = a;
+      var icon = L.divIcon({ className: "", html: "<div style='display:flex;align-items:center'><span class='pin pin-apt'></span><span class='pin-lab'>" + a.icao + "</span></div>", iconSize: [80, 16], iconAnchor: [6, 8] });
+      L.marker([a.lat, a.lng], { icon: icon, zIndexOffset: 400, title: a.name }).addTo(map)
+        .bindPopup("<strong>" + a.name + " (" + a.icao + ")</strong>ARP " + a.lat.toFixed(6) + ", " + a.lng.toFixed(6) + "<br>" + a.ctr + ", Class D, " + a.vert + "<br><span class='note'>" + a.src + "</span>");
+    });
+
+    PROHIBITED.forEach(function (z) {
+      var c = L.circle([z.lat, z.lng], Object.assign({ radius: z.radNm * NM }, purpStyle)).addTo(map);
+      bindInfo(c, "<strong>" + z.id + " · " + z.name + "</strong>Prohibited area, " + z.radNm + " NM, " + z.vert + ".<br>IDAC Flight Ops permission required (RAD 107.61).<br><span class='note'>ENR 5.1, effective 3 Oct 2024</span>");
+      c._drzKind = "prohibited"; c._drzZone = z;
+    });
+    var mdp8b = L.latLngBounds([MDP8.south, MDP8.west], [MDP8.north, MDP8.east]);
+    var mdp8l = L.rectangle(mdp8b, purpStyle).addTo(map);
+    bindInfo(mdp8l, "<strong>" + MDP8.id + " · " + MDP8.name + "</strong>Prohibited area, " + MDP8.vert + ".<br>IDAC Flight Ops permission required (RAD 107.61).<br><span class='note'>ENR 5.1, effective 3 Oct 2024. Bounded 18°11'N–18°17'N, 070°28'W–070°37'W.</span>");
+    mdp8l._drzKind = "prohibited"; mdp8l._drzZone = MDP8;
+
+    DANGER.forEach(function (z) {
+      var c = L.circle([z.lat, z.lng], Object.assign({ radius: z.radNm * NM }, warnStyle)).addTo(map);
+      bindInfo(c, "<strong>" + z.id + " · " + z.name + "</strong>Danger area, " + z.radNm + " NM, " + z.vert + ".<br><span class='note'>ENR 5.1, effective 3 Oct 2024</span>");
+      c._drzKind = "danger"; c._drzZone = z;
+    });
+
+    L.marker([RESORT.lat, RESORT.lng], {
+      icon: L.divIcon({ className: "", html: "<div style='display:flex;align-items:center'><span class='pin pin-resort'></span><span class='pin-lab'>Resort</span></div>", iconSize: [90, 18], iconAnchor: [8, 9] }),
+      zIndexOffset: 600, title: RESORT.name
+    }).addTo(map).bindPopup("<strong>" + RESORT.name + "</strong>18.6636871, −68.3960501<br>Inside the Punta Cana Class D CTR (about 5.83 NM from the MDPC ARP). IDAC Flight Ops authorization + ATC coordination required.");
+
+    var meMarker = null;
+    AIRPORTS.forEach(function (a) {
+      allBounds.extend(L.latLng(a.lat, a.lng).toBounds(a.ctrNm * NM * 2));
+    });
+    PROHIBITED.forEach(function (z) {
+      allBounds.extend(L.latLng(z.lat, z.lng).toBounds(z.radNm * NM * 2));
+    });
+    allBounds.extend([MDP8.south, MDP8.west]);
+    allBounds.extend([MDP8.north, MDP8.east]);
+    DANGER.forEach(function (z) {
+      allBounds.extend(L.latLng(z.lat, z.lng).toBounds(z.radNm * NM * 2));
+    });
+    function showAll() {
+      if (allBounds.isValid()) map.fitBounds(allBounds.pad(0.06), { padding: [48, 72] });
+    }
+    document.getElementById("drz-all").addEventListener("click", showAll);
+    if (/[?&]view=all/.test(location.search)) map.whenReady(showAll);
+
+    document.getElementById("drz-locate").addEventListener("click", function () {
+      if (!navigator.geolocation) { toast("Geolocation is not available on this device."); return; }
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        var ll = L.latLng(pos.coords.latitude, pos.coords.longitude);
+        if (meMarker) map.removeLayer(meMarker);
+        meMarker = L.marker(ll, { icon: L.divIcon({ className: "", html: "<span class='pin pin-me'></span>", iconSize: [16, 16], iconAnchor: [8, 8] }), zIndexOffset: 800, title: "You are here" }).addTo(map);
+        map.setView(ll, Math.max(map.getZoom(), 12));
+        showStatus(ll);
+      }, function (err) { toast(err && err.message ? err.message : "Could not get your location."); }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 });
+    });
+
+    function nearestAirport(ll) {
+      var best = null, bestD = Infinity;
+      AIRPORTS.forEach(function (a) {
+        var d = ll.distanceTo([a.lat, a.lng]);
+        if (d < bestD) { bestD = d; best = a; }
+      });
+      return { apt: best, m: bestD };
+    }
+    function inProhibited(ll) {
+      if (mdp8b.contains(ll)) return MDP8;
+      for (var i = 0; i < PROHIBITED.length; i++) {
+        var z = PROHIBITED[i];
+        if (ll.distanceTo([z.lat, z.lng]) <= z.radNm * NM) return z;
+      }
+      return null;
+    }
+    function inDanger(ll) {
+      for (var i = 0; i < DANGER.length; i++) {
+        var z = DANGER[i];
+        if (ll.distanceTo([z.lat, z.lng]) <= z.radNm * NM) return z;
+      }
+      return null;
+    }
+    function inCtr(ll) {
+      var hits = [];
+      AIRPORTS.forEach(function (a) {
+        var d = ll.distanceTo([a.lat, a.lng]);
+        if (d <= a.ctrNm * NM) hits.push({ apt: a, m: d });
+      });
+      hits.sort(function (x, y) { return x.m - y.m; });
+      return hits;
+    }
+    function fmt(m) { return (m / NM).toFixed(2) + " NM / " + (m / 1000).toFixed(2) + " km"; }
+
+    function statusAt(ll) {
+      var near = nearestAirport(ll);
+      var pro = inProhibited(ll);
+      var dan = inDanger(ll);
+      var ctrs = inCtr(ll);
+      var redHits = ctrs.filter(function (h) { return h.m <= 5 * NM; });
+      var html = "";
+      if (pro) {
+        html += "<span class='st st-purp'>Prohibited</span><strong>" + pro.id + " · " + pro.name + "</strong>IDAC Flight Ops permission required (RAD 107.61). " + (pro.vert || "") + ".";
+      } else if (redHits.length) {
+        html += "<span class='st st-red'>Red</span><strong>Inside 5 NM of " + redHits[0].apt.icao + " (" + redHits[0].apt.name + ")</strong>RAD 107.59(a): no interference with aerodrome traffic within 5 NM.";
+      } else if (ctrs.length) {
+        html += "<span class='st st-orange'>Orange</span><strong>" + ctrs[0].apt.ctr + " · Class D, " + ctrs[0].apt.vert + "</strong>IDAC Flight Ops authorization + ATC coordination required (RAD 107.57/107.59(b)).";
+      } else {
+        html += "<span class='st st-green'>Green</span>outside published controlled airspace, likely Class G; general RAD 107 rules still apply";
+      }
+      if (dan && !pro) html += "<br><span class='st st-warn'>Danger</span> Also inside " + dan.id + " (" + dan.name + ").";
+      html += "<br><span class='note'>Nearest ARP: " + near.apt.icao + " · " + near.apt.name + " — " + fmt(near.m) + "</span>";
+      return html;
+    }
+
+    function showStatus(ll) {
+      L.popup({ maxWidth: 280, autoPanPadding: [60, 80] }).setLatLng(ll).setContent(statusAt(ll)).openOn(map);
+    }
+    map.on("click", function (e) { showStatus(e.latlng); });
+
+
+
+    var sheet = document.getElementById("drz-sheet");
+    var handle = document.getElementById("drz-handle");
+    handle.addEventListener("click", function () {
+      var open = sheet.classList.toggle("open");
+      handle.querySelector("small").textContent = open ? "tap to close" : "tap to open";
+    });
+
+    var toastEl = document.getElementById("drz-toast");
+    var toastT;
+    function toast(msg) {
+      toastEl.textContent = msg; toastEl.style.display = "block";
+      clearTimeout(toastT); toastT = setTimeout(function () { toastEl.style.display = "none"; }, 4000);
+    }
+  })();
+  </script>
+</body>
+</html>
